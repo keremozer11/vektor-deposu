@@ -1,46 +1,43 @@
 package dugum
 
-// ÔİàÔİàÔİà BU DOSYA S─░Z─░N YAZACA─ŞINIZ KISIMDIR (G├Ârev A: sistem ├ğa─şr─▒lar─▒yla diske yazma) ÔİàÔİàÔİà
+// ★★★ BU DOSYA SİZİN YAZACAĞINIZ KISIMDIR (Görev A: sistem çağrılarıyla diske yazma) ★★★
 //
-// DiskDepo, Depo aray├╝z├╝n├╝ (depo.go) diske yazarak ger├ğekle┼ştirmektedir. D├╝─ş├╝m
-// "-depo disk" parametresiyle (docker-compose.yml'de DEPO=disk) bu depoyu kullanmaktad─▒r.
-// B├╝t├╝n ayr─▒nt─▒lar ├Âdev dok├╝man─▒n─▒n "G├Ârev A" b├Âl├╝m├╝ndedir. ├ûzet:
+// DiskDepo, Depo arayüzünü (depo.go) diske yazarak gerçekleştirmektedir. Düğüm
+// "-depo disk" parametresiyle (docker-compose.yml'de DEPO=disk) bu depoyu kullanmaktadır.
+// Bütün ayrıntılar ödev dokümanının "Görev A" bölümündedir. Özet:
 //
-// DOSYALAR (veri klas├Âr├╝nde, ikisi de yaln─▒zca sona ekleme ile yaz─▒lmaktad─▒r):
+// DOSYALAR (veri klasöründe, ikisi de yalnızca sona ekleme ile yazılmaktadır):
 //
 //	metin.dat   [id: uint64][uzunluk: uint32][crc32: uint32][metin: uzunluk bayt]
-//	vektor.dat  [id: uint64][384 ├ù float32]            (sabit 1544 bayt)
+//	vektor.dat  [id: uint64][384 × float32]            (sabit 1544 bayt)
 //
-//	B├╝t├╝n say─▒lar little-endian'd─▒r. crc32, metin baytlar─▒n─▒n IEEE CRC32 de─şeridir.
+//	Bütün sayılar little-endian'dır. crc32, metin baytlarının IEEE CRC32 değeridir.
 //
-// KAYDET (yazma s─▒ras─▒ de─şi┼ştirilmemelidir):
+// KAYDET (yazma sırası değiştirilmemelidir):
 //
-//  1. metin.dat sonuna ekleyiniz ÔåÆ fsync
-//  2. vektor.dat sonuna ekleyiniz ÔåÆ fsync
-//  3. Ancak bundan sonra nil d├Ând├╝r├╝n├╝z.
+//  1. metin.dat sonuna ekleyiniz → fsync
+//  2. vektor.dat sonuna ekleyiniz → fsync
+//  3. Ancak bundan sonra nil döndürünüz.
 //
-//	Ayn─▒ id ikinci kez gelirse diske yazmadan nil d├Ând├╝r├╝n├╝z.
+//	Aynı id ikinci kez gelirse diske yazmadan nil döndürünüz.
 //
-// A├çILI┼Ş (kill -9 sonras─▒ kurtarma):
+// AÇILIŞ (kill -9 sonrası kurtarma):
 //
-//  1. metin.dat'─▒ ba┼ştan okuyunuz, her kayd─▒n CRC'sini do─şrulay─▒n─▒z ve bellekte
-//     id ÔåÆ dosya ofseti haritas─▒n─▒ kurunuz. Sondaki yar─▒m ya da bozuk kayd─▒
+//  1. metin.dat'ı baştan okuyunuz, her kaydın CRC'sini doğrulayınız ve bellekte
+//     id → dosya ofseti haritasını kurunuz. Sondaki yarım ya da bozuk kaydı
 //     ftruncate ile kesiniz.
-//  2. vektor.dat boyutu 1544'├╝n kat─▒ de─şilse sondaki yar─▒m kayd─▒ kesiniz.
-//     (metin.dat'ta olmayan id'lerin vekt├Ârleri ne olacak? Kurgulay─▒n─▒z.)
-//  3. vektor.dat'─▒ mmap ile belle─şe e┼şleyiniz.
+//  2. vektor.dat boyutu 1544'ün katı değilse sondaki yarım kaydı kesiniz.
+//     (metin.dat'ta olmayan id'lerin vektörleri ne olacak? Kurgulayınız.)
+//  3. vektor.dat'ı mmap ile belleğe eşleyiniz.
 //
 // ARA:
 //
-//	mmap edilmi┼ş vektor.dat ├╝zerinde brute-force i├ğ ├ğarp─▒m yap─▒n─▒z (vektor.IcCarpim,
-//	vektor.EnIyiK haz─▒rd─▒r). Dosya b├╝y├╝d├╝k├ğe e┼şlemenin nas─▒l geni┼şletilece─şini
-//	kurgulay─▒n─▒z ve README'de a├ğ─▒klay─▒n─▒z. Ara s├╝rerken Kaydet gelebilmektedir.
+//	mmap edilmiş vektor.dat üzerinde brute-force iç çarpım yapınız (vektor.IcCarpim,
+//	vektor.EnIyiK hazırdır). Dosya büyüdükçe eşlemenin nasıl genişletileceğini
+//	kurgulayınız ve README'de açıklayınız. Ara sürerken Kaydet gelebilmektedir.
 //
-// Kullan─▒labilecek paketler: os, syscall, golang.org/x/sys/unix, encoding/binary,
-// hash/crc32, sync. Haz─▒r veritaban─▒ k├╝t├╝phanesi kullan─▒lamaz.
-// AcDiskDepo, klas├Ârdeki dosyalar─▒ a├ğmakta (yoksa olu┼şturmakta), kurtarma
-// ad─▒mlar─▒n─▒ uygulamakta ve depoyu kullan─▒ma haz─▒rlamaktad─▒r.
-
+// Kullanılabilecek paketler: os, syscall, golang.org/x/sys/unix, encoding/binary,
+// hash/crc32, sync. Hazır veritabanı kütüphanesi kullanılamaz.
 
 import (
 	"encoding/binary"
@@ -50,8 +47,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-
-	"vektordeposu/vektor"
 )
 
 const (
@@ -67,6 +62,10 @@ type DiskDepo struct {
 	vektorDosya *os.File
 	ofsetler    map[uint64]int64
 	yazmaHatasi error
+
+	// Üye 2: arama (disk_ara.go)
+	vektorBellegi []byte // mmap ile belleğe bağlanmış vektor.dat
+	vektorSayisi  int    // vektor.dat'taki kayıt sayısı
 }
 
 // AcDiskDepo, dosyalari acar ve kurtarma islemlerini yapar.
@@ -112,6 +111,12 @@ func AcDiskDepo(klasor string) (*DiskDepo, error) {
 	}
 
 	if err := d.tutarlilikKontrol(); err != nil {
+		d.Kapat()
+		return nil, err
+	}
+
+	// Kurtarma bitti: vektor.dat'i arama icin bellege bagla (Uye 2, disk_ara.go).
+	if err := d.vektorleriBellegeBagla(); err != nil {
 		d.Kapat()
 		return nil, err
 	}
@@ -375,7 +380,8 @@ func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
 	// 5. Kayit artik kalici.
 	d.ofsetler[id] = metinOfset
 
-	return nil
+	// 6. Kaydi aramada gorunur yap (Uye 2, disk_ara.go).
+	return d.yeniKaydiAramayaEkle()
 }
 
 // Getir, ID'ye ait metni diskten okur.
@@ -423,11 +429,7 @@ func (d *DiskDepo) Getir(id uint64) (string, bool, error) {
 	return string(metin), true, nil
 }
 
-// Ara, mmap gorevini yapan grup uyesi tarafindan tamamlanacak.
-func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
-	// TODO: mmap ve brute-force arama
-	return nil, ErrYapilmadi
-}
+// Ara, disk_ara.go dosyasindadir (Uye 2).
 
 // Sayi, tamamlanmis kayitlarin sayisini dondurur.
 func (d *DiskDepo) Sayi() int {
@@ -441,6 +443,9 @@ func (d *DiskDepo) Sayi() int {
 func (d *DiskDepo) Kapat() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	// Once vektor.dat'in bellek bagini kaldir (Uye 2, disk_ara.go).
+	d.bellekBaginiKaldir()
 
 	err1 := d.metinDosya.Close()
 	err2 := d.vektorDosya.Close()
