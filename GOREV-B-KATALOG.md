@@ -32,11 +32,11 @@ Yarıda kalan bir ADD (`YETERSIZ_KOPYA`) metni bir düğümde bırakabilir. Ayn�
 
 ## Test sonuçları (`bash scripts/cokme-testi.sh`)
 
-29 Aralık 2026, Docker Desktop (Windows), 5 düğüm, R=2, `sahte-embedder`, N=10.000.
+29-30 Aralık 2026, Docker Desktop (Windows), 5 düğüm, R=2, `sahte-embedder`, N=10.000.
 
 | Test | `DEPO=bellek` | `DEPO=disk` |
 |---|---|---|
-| T2: düğüm `kill -9`, 10.000 GET + 20 ASK | GECTI | DOLDURULACAK (`Ara` birleştirildikten sonraki sonuç) |
+| T2: düğüm `kill -9`, 10.000 GET + 20 ASK | GECTI | GECTI |
 | T4: 5.000 ADD, yük altında koordinatör `kill -9` | GECTI | GECTI |
 | T3: yük altında düğüm `kill -9` ve yeniden başlatma | Uygulanmaz (disk gerekir) | GECTI |
 
