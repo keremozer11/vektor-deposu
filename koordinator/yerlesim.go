@@ -96,8 +96,6 @@ type ShardYerlesim struct {
 	kume  *Kume
 	kopya int    // R
 	veri  string // katalog.log'un klasörü
-	// TODO: katalog, shard haritası, kilitler...
-
 	// mu, katalog ve bekleyen haritalarını korumaktadır. Ağ ya da disk
 	// beklenirken tutulmamaktadır.
 	mu       sync.RWMutex
@@ -201,7 +199,6 @@ func (y *ShardYerlesim) katalogaYaz(id uint64, dugumler []uint32) error {
 
 // YeniShardYerlesim, katalogu diskten yükleyip yerleşimi hazırlamaktadır.
 func YeniShardYerlesim(kume *Kume, kopya int, veri string) (*ShardYerlesim, error) {
-	// TODO
 	yol := filepath.Join(veri, katalogAd)
 	f, err := os.OpenFile(yol, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o644)
 	if err != nil {
@@ -226,8 +223,6 @@ func YeniShardYerlesim(kume *Kume, kopya int, veri string) (*ShardYerlesim, erro
 }
 
 func (y *ShardYerlesim) Ekle(ctx context.Context, id uint64, metin string, v []byte) error {
-	// TODO
-
 	// 1. Id'yi ayırtma. Kontrol ve işaretleme aynı kilit altındadır; bu yüzden aynı
 	// id için eşzamanlı iki Ekle'den yalnızca biri buradan geçebilmektedir.
 	y.mu.Lock()
@@ -297,7 +292,6 @@ func (y *ShardYerlesim) dugumeKaydet(ctx context.Context, dugumID uint32, id uin
 }
 
 func (y *ShardYerlesim) Getir(ctx context.Context, id uint64) (string, error) {
-	// TODO
 	y.mu.RLock()
 	dugumler, kayitli := y.katalog[id]
 	y.mu.RUnlock()
@@ -338,7 +332,6 @@ func (y *ShardYerlesim) dugumdenGetir(ctx context.Context, dugumID uint32, id ui
 }
 
 func (y *ShardYerlesim) Sor(ctx context.Context, v []byte, k int) ([]vektor.Sonuc, int, int, error) {
-	// TODO
 	canlilar := y.kume.CanliUyeler()
 	ctx, iptal := context.WithTimeout(ctx, araSuresi) // bütün düğümler için ortak süre
 	defer iptal()
@@ -389,7 +382,6 @@ func (y *ShardYerlesim) Sor(ctx context.Context, v []byte, k int) ([]vektor.Sonu
 }
 
 func (y *ShardYerlesim) Toplam() int {
-	// TODO
 	y.mu.RLock()
 	defer y.mu.RUnlock()
 	return len(y.katalog)
