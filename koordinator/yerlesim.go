@@ -9,15 +9,11 @@ import (
 	"log"           // Printf
 	"os"            // OpenFile, ReadFile, Open
 	"path/filepath" // Join
-	"slices"        // Contains
-	"sort"          // SliceStable
 	"strconv"       // ParseUint, FormatUint
 	"strings"       // Split, Join, Fields
 	"sync"          // Mutex, RWMutex
-	"time"          // Second
 
-	"vektordeposu/kumepb" // KaydetIstek, GetirIstek, AraIstek
-	"vektordeposu/vektor" // Sonuc, EnIyiK
+	"vektordeposu/vektor" // Sonuc
 )
 
 // Yerlesim, kayıtların hangi düğümlerde saklanacağına karar veren ve kayıtları
@@ -79,18 +75,7 @@ var (
 // Düğümlerin listesi ve onlara gRPC istemcisi kume.go'dadır:
 // kume.CanliUyeler(), kume.Uye(id), kume.Istemci(id).
 
-const (
-	kaydetSuresi = 3 * time.Second
-	getirSuresi  = 1 * time.Second
-	araSuresi    = 2 * time.Second
-
-	// Düğümler, katalogda olmayan (yarım kalmış ADD'den artan) kayıtları da
-	// döndürebilmektedir. Bunlar elenince k sonuç eksik kalmasın diye her
-	// düğümden k + araPayi sonuç istenmektedir. Düğüm en fazla 100 kabul etmektedir.
-	araPayi   = 50
-	enFazlaK  = 100
-	katalogAd = "katalog.log"
-)
+const katalogAd = "katalog.log"
 
 type ShardYerlesim struct {
 	kume  *Kume
@@ -238,35 +223,10 @@ func (y *ShardYerlesim) Ekle(ctx context.Context, id uint64, metin string, v []b
 		y.mu.Unlock()
 	}()
 
-	// 2. R düğüme paralel Kaydet. Başarısız olan kadar yedek, sonraki turda denenmektedir.
-	// Shard haritası shard.go'dadır: Adaylar, canlı düğümleri tercih sırasıyla vermektedir.
-	adaylar := Adaylar(id, y.kume.Uyeler())
-	var yazilan []uint32
-	for len(yazilan) < y.kopya {
-		eksik := y.kopya - len(yazilan)
-		if len(adaylar) < eksik {
-			return ErrYetersizKopya
-		}
-		tur := adaylar[:eksik]
-		adaylar = adaylar[eksik:]
-
-		hatalar := make([]error, len(tur)) // her goroutine yalnızca kendi gözüne yazmaktadır
-		var wg sync.WaitGroup
-		for i, u := range tur {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				hatalar[i] = y.dugumeKaydet(ctx, u.ID, id, metin, v)
-			}()
-		}
-		wg.Wait()
-		for i, u := range tur {
-			if hatalar[i] != nil {
-				log.Printf("id %d dugum-%d'e yazılamadı, yedek denenecek: %v", id, u.ID, hatalar[i])
-				continue
-			}
-			yazilan = append(yazilan, u.ID)
-		}
+	// 2. Kaydı R düğüme yazma (Kerem'in kısmı).
+	yazilan, err := y.kopyalaraYaz(ctx, id, metin, v)
+	if err != nil {
+		return err
 	}
 
 	// 3. Önce diskteki katalog (fsync), sonra bellekteki katalog, en son OK.
@@ -279,106 +239,28 @@ func (y *ShardYerlesim) Ekle(ctx context.Context, id uint64, metin string, v []b
 	return nil
 }
 
-// dugumeKaydet, tek bir düğüme 3 saniye zaman aşımıyla Kaydet göndermektedir.
-func (y *ShardYerlesim) dugumeKaydet(ctx context.Context, dugumID uint32, id uint64, metin string, v []byte) error {
-	c, err := y.kume.Istemci(dugumID)
-	if err != nil {
-		return err
-	}
-	ctx, iptal := context.WithTimeout(ctx, kaydetSuresi)
-	defer iptal()
-	_, err = c.Kaydet(ctx, &kumepb.KaydetIstek{Id: id, Metin: metin, Vektor: v})
-	return err
+// ---------------------------------------------------------------- Kerem'in kısmı (B1, B3)
+
+// kopyalaraYaz, kaydı R canlı düğüme PARALEL yazmalı (zaman aşımı 3 sn), başarısız
+// olanın yerine sıradaki adayı denemeli (Adaylar, shard.go) ve kaydın GERÇEKTEN
+// yazıldığı düğümleri döndürmelidir. R onay toplanamazsa ErrYetersizKopya.
+func (y *ShardYerlesim) kopyalaraYaz(ctx context.Context, id uint64, metin string, v []byte) ([]uint32, error) {
+	// TODO (Kerem)
+	return nil, ErrYapilmadi
 }
 
+// Getir: y.katalog[id] düğümlerini sırayla denemelidir (canlılar önce, her biri 1 sn).
+// y.katalog okunurken y.mu.RLock tutulmalı, ağ beklenirken tutulmamalıdır.
 func (y *ShardYerlesim) Getir(ctx context.Context, id uint64) (string, error) {
-	y.mu.RLock()
-	dugumler, kayitli := y.katalog[id]
-	y.mu.RUnlock()
-	if !kayitli {
-		return "", ErrBulunamadi
-	}
-
-	// Canlılar öne alınmaktadır. OLU görünenler de sonda denenmektedir: düğüm
-	// yeni dönmüş, kalp atışı henüz gelmemiş olabilir.
-	sirali := slices.Clone(dugumler) // katalogdaki dilim değiştirilmemelidir
-	canli := map[uint32]bool{}
-	for _, u := range y.kume.CanliUyeler() {
-		canli[u.ID] = true
-	}
-	sort.SliceStable(sirali, func(i, j int) bool { return canli[sirali[i]] && !canli[sirali[j]] })
-
-	for _, d := range sirali {
-		if metin, ok := y.dugumdenGetir(ctx, d, id); ok {
-			return metin, nil
-		}
-	}
-	return "", ErrErisilemez
+	// TODO (Kerem)
+	return "", ErrYapilmadi
 }
 
-// dugumdenGetir, tek bir düğümden 1 saniye zaman aşımıyla okumaktadır.
-func (y *ShardYerlesim) dugumdenGetir(ctx context.Context, dugumID uint32, id uint64) (string, bool) {
-	c, err := y.kume.Istemci(dugumID)
-	if err != nil {
-		return "", false
-	}
-	ctx, iptal := context.WithTimeout(ctx, getirSuresi)
-	defer iptal()
-	g, err := c.Getir(ctx, &kumepb.GetirIstek{Id: id})
-	if err != nil || !g.Bulundu {
-		return "", false
-	}
-	return g.Metin, true
-}
-
+// Sor: bütün canlı düğümlere paralel sormalı (2 sn), aynı id'yi bir kez saymalı,
+// katalogda olmayanları atmalıdır.
 func (y *ShardYerlesim) Sor(ctx context.Context, v []byte, k int) ([]vektor.Sonuc, int, int, error) {
-	canlilar := y.kume.CanliUyeler()
-	ctx, iptal := context.WithTimeout(ctx, araSuresi) // bütün düğümler için ortak süre
-	defer iptal()
-
-	// Scatter: bütün canlı düğümlere aynı anda.
-	cevaplar := make([]*kumepb.AraCevap, len(canlilar)) // nil: cevap gelmedi
-	var wg sync.WaitGroup
-	for i, u := range canlilar {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c, err := y.kume.Istemci(u.ID)
-			if err != nil {
-				return
-			}
-			a, err := c.Ara(ctx, &kumepb.AraIstek{Vektor: v, K: uint32(min(k+araPayi, enFazlaK))})
-			if err != nil {
-				log.Printf("dugum-%d ASK'a cevap vermedi: %v", u.ID, err)
-				return
-			}
-			cevaplar[i] = a
-		}()
-	}
-	wg.Wait()
-
-	// Gather: birleştir, tekrarları ve katalogda olmayanları at.
-	var hepsi []vektor.Sonuc
-	goruldu := map[uint64]bool{}
-	cevapVeren := 0
-	y.mu.RLock()
-	for i, a := range cevaplar {
-		if a == nil {
-			continue
-		}
-		cevapVeren++
-		for _, s := range a.Sonuclar {
-			// Katalogda olmayan id'nin listesi boştur, Contains false döndürmektedir.
-			// Kayıt bu düğümde katalog dışı bir artıksa o da sayılmamaktadır.
-			if goruldu[s.Id] || !slices.Contains(y.katalog[s.Id], canlilar[i].ID) {
-				continue
-			}
-			goruldu[s.Id] = true
-			hepsi = append(hepsi, vektor.Sonuc{ID: s.Id, Skor: s.Skor, Metin: s.Metin})
-		}
-	}
-	y.mu.RUnlock()
-	return vektor.EnIyiK(hepsi, k), cevapVeren, len(canlilar), nil
+	// TODO (Kerem)
+	return nil, 0, 0, ErrYapilmadi
 }
 
 func (y *ShardYerlesim) Toplam() int {
